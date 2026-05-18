@@ -33,22 +33,26 @@ services:
       DB_USER: site_user
       DB_PASSWORD: password123
       DB_NAME: site_kit
-    ports:
-      - "5001:5001"
+    # Reachable only inside the compose network; nginx proxies to it.
+    expose:
+      - "5001"
 
   frontend:
     build:
       context: .
       dockerfile: Dockerfile.frontend
+      args:
+        # Relative URL -> the browser calls /api on its own origin,
+        # which nginx proxies to the backend. No localhost, no CORS.
+        VITE_API_URL: /api/store
+        VITE_BASE: /
     container_name: asr_site_frontend
     restart: unless-stopped
     depends_on:
       backend:
         condition: service_started
-    environment:
-      VITE_API_URL: http://localhost:5001/api/store
     ports:
-      - "3004:5173"
+      - "3004:80"
 
 volumes:
   db_data:
