@@ -25,25 +25,25 @@
 }
 
 .hero-container.bg-auto {
-    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), url('../assets/img/auto_banner.png');
+    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), var(--hero-bg-img, url('../assets/img/auto_banner.png'));
     background-size: cover;
     background-position: center;
 }
 
 .hero-container.bg-solar {
-    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), url('../assets/img/solar_banner.png');
+    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), var(--hero-bg-img, url('../assets/img/solar_banner.png'));
     background-size: cover;
     background-position: center;
 }
 
 .hero-container.bg-special {
-    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), url('../assets/img/special_banner.png');
+    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), var(--hero-bg-img, url('../assets/img/special_banner.png'));
     background-size: cover;
     background-position: center;
 }
 
 .hero-container.bg-about {
-    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), url('../assets/img/about_banner.png');
+    background: linear-gradient(90deg, rgba(0, 50, 25, 0.95) 0%, rgba(0, 50, 25, 0.7) 40%, transparent 70%), var(--hero-bg-img, url('../assets/img/about_banner.png'));
     background-size: cover;
     background-position: center;
 }
