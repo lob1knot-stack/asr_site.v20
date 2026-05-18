@@ -5,6 +5,12 @@ import '../styles/Calculator.css';
 import ApplicationForm from '../components/ApplicationForm';
 import SectionSeparator from '../components/SectionSeparator';
 
+// Same base as adminStore.js. In production VITE_API_URL is the relative
+// "/api/store" (proxied by nginx), so this becomes "/api/currency" on the
+// site's own origin. In local dev it falls back to the backend's dev port.
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/store';
+const CURRENCY_URL = API_BASE.replace(/\/store$/, '/currency');
+
 // Custom debounce hook
 function useDebounce(value, delay) {
   const [debouncedValue, setDebouncedValue] = useState(value);
@@ -48,7 +54,7 @@ function Calculator() {
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 3000);
 
-          const serverResponse = await fetch('http://localhost:5000/api/currency', { signal: controller.signal });
+          const serverResponse = await fetch(CURRENCY_URL, { signal: controller.signal });
           clearTimeout(timeoutId);
 
           if (serverResponse.ok) {
