@@ -1,0 +1,9 @@
+.git
+node_modules
+dist
+dist-ssr
+*.log
+*.pdf
+site_kit_dump.sql
+asr_site/node_modules
+server/node_modules

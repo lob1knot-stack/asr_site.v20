@@ -1,0 +1,54 @@
+services:
+  db:
+    image: mysql:8.4
+    container_name: asr_site_db
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: root_password
+      MYSQL_DATABASE: site_kit
+      MYSQL_USER: site_user
+      MYSQL_PASSWORD: password123
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./site_kit_dump.sql:/docker-entrypoint-initdb.d/01-site_kit_dump.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  backend:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: asr_site_backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: 5000
+      DB_HOST: db
+      DB_USER: site_user
+      DB_PASSWORD: password123
+      DB_NAME: site_kit
+    ports:
+      - "5000:5000"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: asr_site_frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_started
+    environment:
+      VITE_API_URL: http://localhost:5000/api/store
+    ports:
+      - "5173:5173"
+
+volumes:
+  db_data:
