@@ -152,6 +152,10 @@ app.get('/api/currency', async (req, res) => {
 
 // API: Получить все данные из базы
 app.get('/api/store', async (req, res) => {
+    // Данные страниц всегда отдаём свежими — без кэша в браузере/прокси.
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     try {
         const [rows] = await pool.query('SELECT key_name, value FROM store');
         const data = {};

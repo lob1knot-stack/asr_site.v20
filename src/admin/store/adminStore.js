@@ -489,7 +489,9 @@ const initDb = async () => {
     try {
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 30000); // 30s — store payload includes base64 images and can be several MB
-        const res = await fetch(API_URL, { signal: controller.signal });
+        // Всегда грузим свежие данные: отключаем HTTP-кэш и добавляем cache-buster.
+        const freshUrl = API_URL + (API_URL.includes('?') ? '&' : '?') + '_=' + Date.now();
+        const res = await fetch(freshUrl, { signal: controller.signal, cache: 'no-store' });
         clearTimeout(timeout);
         if (res.ok) {
             memoryCache = await res.json();
