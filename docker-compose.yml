@@ -48,7 +48,7 @@ services:
     environment:
       VITE_API_URL: http://localhost:5001/api/store
     ports:
-      - "5174:5173"
+      - "3004:5173"
 
 volumes:
   db_data:
