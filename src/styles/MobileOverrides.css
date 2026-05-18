@@ -1,0 +1,62 @@
+/* MobileOverrides.css - ensures newly created pages display gracefully on 768px screens */
+
+@media (max-width: 768px) {
+
+    /* Global classes */
+    .mobile-title-huge {
+        font-size: 2.2rem !important;
+        line-height: 1.2 !important;
+    }
+
+    .mobile-padding-top {
+        padding-top: 100px !important;
+    }
+
+    /* Contact Page */
+    .contact-map-iframe {
+        height: 300px !important;
+    }
+
+    /* News Page */
+    .news-grid-container {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 20px !important;
+    }
+
+    .news-card-inner-featured {
+        flex-direction: column !important;
+    }
+
+    .news-image-featured {
+        width: 100% !important;
+        height: 240px !important;
+    }
+
+    .news-content-featured {
+        padding: 30px !important;
+    }
+
+    /* Reports Page */
+    .reports-doc-row {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 20px !important;
+    }
+
+    .reports-meta {
+        flex-direction: column !important;
+        align-items: flex-start !important;
+        gap: 5px !important;
+    }
+
+    /* About Page */
+    .about-split-wrap {
+        flex-direction: column !important;
+    }
+
+    .about-split-item {
+        flex: none !important;
+        width: 100% !important;
+    }
+}
