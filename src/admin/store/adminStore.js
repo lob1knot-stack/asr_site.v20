@@ -466,7 +466,7 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/store
 const initDb = async () => {
     try {
         const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 2000); // 2s timeout
+        const timeout = setTimeout(() => controller.abort(), 30000); // 30s — store payload includes base64 images and can be several MB
         const res = await fetch(API_URL, { signal: controller.signal });
         clearTimeout(timeout);
         if (res.ok) {
