@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { Bold, Italic } from 'lucide-react';
+import { uploadImage } from '../store/adminStore';
 
 // ─── Theme tokens ─────────────────────────────────────────────────────────────
 export const T = {
@@ -117,14 +118,22 @@ export function Input({ value, onChange, placeholder, type = 'text', required, r
 }
 
 export function ImageUpload({ value, onChange, placeholder = "https://... или выберите файл" }) {
-    const handleFileChange = (e) => {
+    const [uploading, setUploading] = React.useState(false);
+    const [error, setError] = React.useState('');
+
+    const handleFileChange = async (e) => {
         const file = e.target.files[0];
-        if (file) {
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                onChange(reader.result);
-            };
-            reader.readAsDataURL(file);
+        if (!file) return;
+        setError('');
+        setUploading(true);
+        try {
+            const url = await uploadImage(file);
+            onChange(url);
+        } catch (err) {
+            setError('Ошибка загрузки. Попробуйте ещё раз.');
+        } finally {
+            setUploading(false);
+            e.target.value = '';
         }
     };
 
@@ -149,9 +158,12 @@ export function ImageUpload({ value, onChange, placeholder = "https://... или
                     type="file"
                     accept="image/*"
                     onChange={handleFileChange}
-                    style={{ color: '#fff', fontSize: '0.85rem', outline: 'none', cursor: 'pointer' }}
+                    disabled={uploading}
+                    style={{ color: '#fff', fontSize: '0.85rem', outline: 'none', cursor: uploading ? 'wait' : 'pointer' }}
                 />
             </div>
+            {uploading && <span style={{ color: T.green, fontSize: '0.8rem' }}>Загрузка…</span>}
+            {error && <span style={{ color: '#ff6b6b', fontSize: '0.8rem' }}>{error}</span>}
         </div>
     );
 }

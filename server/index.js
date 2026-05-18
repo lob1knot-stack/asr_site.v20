@@ -4,11 +4,20 @@ const cors = require('cors');
 const mysql = require('mysql2/promise');
 const axios = require('axios');
 const { XMLParser } = require('fast-xml-parser');
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Загруженные изображения хранятся файлами на диске (volume), а не base64 в БД.
+const UPLOAD_DIR = path.join(__dirname, 'uploads');
+fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+
 app.use(cors());
+// Статика загрузок: имена файлов уникальны (hash), поэтому кэшируем надолго.
+app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '30d', immutable: true }));
 app.use(express.json({ limit: '50mb' }));
 
 // Пул подключений к БД
@@ -176,6 +185,40 @@ app.post('/api/store', async (req, res) => {
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'Ошибка записи данных' });
+    }
+});
+
+// API: Загрузка изображения файлом (вместо base64 в БД).
+// Тело — сырые байты файла; имя/тип берём из заголовков.
+const MIME_EXT = {
+    'image/jpeg': '.jpg',
+    'image/png': '.png',
+    'image/webp': '.webp',
+    'image/gif': '.gif',
+    'image/svg+xml': '.svg',
+    'image/avif': '.avif',
+};
+
+app.post('/api/upload', express.raw({ type: () => true, limit: '50mb' }), (req, res) => {
+    try {
+        if (!req.body || !req.body.length) {
+            return res.status(400).json({ error: 'Пустой файл' });
+        }
+
+        const contentType = (req.headers['content-type'] || '').split(';')[0].trim();
+        let rawName = '';
+        try { rawName = decodeURIComponent(req.headers['x-filename'] || ''); } catch { rawName = ''; }
+
+        let ext = MIME_EXT[contentType] || path.extname(rawName).toLowerCase();
+        if (!/^\.[a-z0-9]{1,5}$/.test(ext)) ext = '.bin';
+
+        const name = crypto.randomBytes(12).toString('hex') + ext;
+        fs.writeFileSync(path.join(UPLOAD_DIR, name), req.body);
+
+        res.json({ url: '/uploads/' + name });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Ошибка загрузки файла' });
     }
 });
 

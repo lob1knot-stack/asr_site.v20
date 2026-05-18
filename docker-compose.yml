@@ -33,6 +33,9 @@ services:
       DB_USER: site_user
       DB_PASSWORD: password123
       DB_NAME: site_kit
+    # Uploaded images live on a named volume so they survive image rebuilds.
+    volumes:
+      - uploads_data:/app/uploads
     # Reachable only inside the compose network; nginx proxies to it.
     expose:
       - "5001"
@@ -56,3 +59,4 @@ services:
 
 volumes:
   db_data:
+  uploads_data:

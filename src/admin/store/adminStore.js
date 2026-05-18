@@ -463,6 +463,28 @@ function getDbKey(baseKey) {
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/store';
 
+// Upload endpoint sits next to the store endpoint; reuse the same origin so
+// dev (http://localhost:5000/...) and prod (relative /api/...) both work.
+const UPLOAD_URL = API_URL.replace(/\/store$/, '/upload');
+const apiIsAbsolute = /^https?:\/\//i.test(API_URL);
+const FILE_ORIGIN = apiIsAbsolute ? new URL(API_URL).origin : '';
+
+// Uploads an image file and returns its served URL (e.g. /uploads/ab12.png).
+// The URL — not the image bytes — is what gets stored, keeping the DB small.
+export async function uploadImage(file) {
+    const res = await fetch(UPLOAD_URL, {
+        method: 'POST',
+        headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'X-Filename': encodeURIComponent(file.name || 'upload'),
+        },
+        body: file,
+    });
+    if (!res.ok) throw new Error('Не удалось загрузить изображение');
+    const { url } = await res.json();
+    return FILE_ORIGIN + url;
+}
+
 const initDb = async () => {
     try {
         const controller = new AbortController();
