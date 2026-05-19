@@ -8,44 +8,13 @@ import GoodHands from './GoodHands';
 import adminStore, { subscribeToAdminChanges } from '../admin/store/adminStore';
 
 function Footer() {
-    const FOOTER_KEY = 'asr_admin_footer';
-    const defaultFooter = {
-        tagline: 'Исламское бизнес-финансирование без компромиссов',
-        copyright: `© ${new Date().getFullYear()} ASR Leasing. Все права защищены.`,
-        col1Title: 'Продукты',
-        col1Links: [
-            { label: 'Автолизинг', url: '/leasing/auto' },
-            { label: 'Бизнес-лизинг', url: '/leasing/business' },
-            { label: 'Солнечные панели', url: '/leasing/solar' },
-        ],
-        col2Title: 'Компания',
-        col2Links: [
-            { label: 'О нас', url: '/about' },
-            { label: 'Команда', url: '/team' },
-            { label: 'Контакты', url: '/contact' },
-        ],
-        socialFacebook: '#',
-        socialInstagram: '#',
-        socialLinkedin: '#',
-        socialTelegram: '#',
-    };
-
-    const getFooterData = () => {
-        try {
-            const raw = localStorage.getItem(FOOTER_KEY);
-            return raw ? { ...defaultFooter, ...JSON.parse(raw) } : defaultFooter;
-        } catch {
-            return defaultFooter;
-        }
-    };
-
     const [contacts, setContacts] = useState(adminStore.getContacts());
-    const [footerData, setFooterData] = useState(getFooterData());
+    const [footerData, setFooterData] = useState(adminStore.getFooter());
 
     useEffect(() => {
         const loadData = () => {
             setContacts(adminStore.getContacts());
-            setFooterData(getFooterData());
+            setFooterData(adminStore.getFooter());
         };
 
         loadData();

@@ -1,19 +1,32 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import adminStore from '../store/adminStore';
 import { SectionHeader, Btn, Badge, useToast, T } from '../ui/AdminUI';
-import { FileText, Eye, Trash2, Download, CheckCircle, Clock, XCircle, Mail, Phone, User, Calendar } from 'lucide-react';
+import { FileText, Trash2, Download, CheckCircle, Clock, XCircle, Mail, Phone, User, Calendar, Package, Coins, MapPin } from 'lucide-react';
 
-const SUBMISSIONS_KEY = 'asr_admin_form_submissions';
+function fmtDate(v) {
+    if (!v) return '';
+    const d = new Date(v);
+    if (isNaN(d)) return String(v);
+    const p = n => String(n).padStart(2, '0');
+    return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
 
-function loadSubmissions() {
-    try {
-        const raw = localStorage.getItem(SUBMISSIONS_KEY);
-        return raw ? JSON.parse(raw) : [
-            { id: 1, name: 'Алишер Назаров', phone: '+992 90 123 45 67', email: 'alisher@mail.com', product: 'Автолизинг', amount: '150 000', message: 'Хочу оформить лизинг на BYD Han', status: 'new', date: '05.05.2026 14:22' },
-            { id: 2, name: 'Фирдавс Рахимов', phone: '+992 93 456 78 90', email: 'firdavs@biz.com', product: 'Бизнес-лизинг', amount: '500 000', message: 'Нужна спецтехника для строительной компании', status: 'processed', date: '04.05.2026 10:05' },
-            { id: 3, name: 'Мадина Касымова', phone: '+992 88 789 01 23', email: 'madina@gmail.com', product: 'Солнечные панели', amount: '80 000', message: 'Интересует финансирование солнечных панелей для дома', status: 'rejected', date: '03.05.2026 16:40' },
-        ];
-    } catch { return []; }
+// Server rows are snake_case — normalise to the shape this view renders.
+function normalize(row) {
+    return {
+        id: row.id,
+        name: row.name || '',
+        phone: row.phone || '',
+        email: row.email || '',
+        product: row.product || '',
+        amount: row.amount || '',
+        term: row.term || '',
+        assetType: row.asset_type || row.assetType || '',
+        message: row.message || '',
+        source: row.source || '',
+        status: row.status || 'new',
+        date: fmtDate(row.created_at || row.date),
+    };
 }
 
 const STATUS_CONFIG = {
@@ -23,25 +36,48 @@ const STATUS_CONFIG = {
 };
 
 function AdminForms() {
-    const [submissions, setSubmissions] = useState(loadSubmissions);
+    const [submissions, setSubmissions] = useState([]);
     const [selected, setSelected] = useState(null);
     const [filter, setFilter] = useState('all');
+    const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
     const { show, Toast } = useToast();
 
-    const handleStatus = (id, status) => {
-        const updated = submissions.map(s => s.id === id ? { ...s, status } : s);
-        setSubmissions(updated);
-        localStorage.setItem(SUBMISSIONS_KEY, JSON.stringify(updated));
-        if (selected?.id === id) setSelected(prev => ({ ...prev, status }));
-        show('Статус обновлён');
+    const fetchSubmissions = useCallback(async () => {
+        setLoading(true);
+        setLoadError('');
+        try {
+            const rows = await adminStore.getSubmissions();
+            setSubmissions(rows.map(normalize));
+        } catch (err) {
+            setLoadError(err.message || 'Не удалось загрузить заявки');
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => { fetchSubmissions(); }, [fetchSubmissions]);
+
+    const handleStatus = async (id, status) => {
+        try {
+            await adminStore.updateSubmissionStatus(id, status);
+            setSubmissions(prev => prev.map(s => s.id === id ? { ...s, status } : s));
+            if (selected?.id === id) setSelected(prev => ({ ...prev, status }));
+            show('Статус обновлён');
+        } catch (err) {
+            show(err.message || 'Ошибка обновления', 'error');
+        }
     };
 
-    const handleDelete = (id) => {
-        const updated = submissions.filter(s => s.id !== id);
-        setSubmissions(updated);
-        localStorage.setItem(SUBMISSIONS_KEY, JSON.stringify(updated));
-        setSelected(null);
-        show('Заявка удалена', 'error');
+    const handleDelete = async (id) => {
+        try {
+            await adminStore.deleteSubmission(id);
+            setSubmissions(prev => prev.filter(s => s.id !== id));
+            setSelected(null);
+            show('Заявка удалена', 'error');
+        } catch (err) {
+            show(err.message || 'Ошибка удаления', 'error');
+        }
     };
 
     const filtered = filter === 'all' ? submissions : submissions.filter(s => s.status === filter);
@@ -62,12 +98,33 @@ function AdminForms() {
                 title="Формы и заявки"
                 subtitle={`${submissions.length} заявок · ${submissions.filter(s => s.status === 'new').length} новых`}
                 action={
-                    <Btn variant="secondary" onClick={exportCSV}>
-                        <Download size={16} /> Экспорт CSV
-                    </Btn>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                        <Btn variant="secondary" onClick={fetchSubmissions}>
+                            ↻ Обновить
+                        </Btn>
+                        <Btn variant="secondary" onClick={exportCSV}>
+                            <Download size={16} /> Экспорт CSV
+                        </Btn>
+                    </div>
                 }
             />
 
+            {loading && (
+                <div style={{ textAlign: 'center', padding: '48px', color: T.textMuted }}>
+                    Загрузка заявок…
+                </div>
+            )}
+
+            {!loading && loadError && (
+                <div style={{
+                    background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)',
+                    borderRadius: '12px', padding: '16px', color: '#ef4444', marginBottom: '20px',
+                }}>
+                    {loadError}. Проверьте, что вы вошли в систему и сервер доступен.
+                </div>
+            )}
+
+            {!loading && !loadError && (<>
             {/* Stats */}
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '24px' }}>
                 {Object.entries(STATUS_CONFIG).map(([key, cfg]) => {
@@ -132,7 +189,7 @@ function AdminForms() {
                                         </div>
                                     </div>
                                     <div style={{ color: T.textMuted, fontSize: '0.8rem', fontWeight: '600', flexShrink: 0 }}>
-                                        {sub.amount && `${sub.amount} TJS`}
+                                        {sub.amount}
                                     </div>
                                 </div>
                             );
@@ -159,9 +216,13 @@ function AdminForms() {
                                 { icon: User, label: 'Имя', value: selected.name },
                                 { icon: Phone, label: 'Телефон', value: selected.phone },
                                 { icon: Mail, label: 'Email', value: selected.email },
-                                { icon: FileText, label: 'Продукт', value: selected.product },
+                                { icon: FileText, label: 'Продукт / страница', value: selected.product },
+                                { icon: Coins, label: 'Сумма', value: selected.amount },
+                                { icon: Calendar, label: 'Срок', value: selected.term },
+                                { icon: Package, label: 'Тип актива', value: selected.assetType },
+                                { icon: MapPin, label: 'Источник', value: selected.source },
                                 { icon: Calendar, label: 'Дата', value: selected.date },
-                            ].map(({ icon: Icon, label, value }) => (
+                            ].filter(f => f.value).map(({ icon: Icon, label, value }) => (
                                 <div key={label} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
                                     <Icon size={15} color={T.textMuted} style={{ marginTop: '2px', flexShrink: 0 }} />
                                     <div>
@@ -205,6 +266,7 @@ function AdminForms() {
                     </div>
                 )}
             </div>
+            </>)}
             {Toast}
         </div>
     );

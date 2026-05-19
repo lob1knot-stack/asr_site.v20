@@ -28,7 +28,13 @@ const KEYS = {
     productionPage: 'asr_admin_production_page',
     businessTradePage: 'asr_admin_business_trade_page',
     navbar: 'asr_admin_navbar',
+    footer: 'asr_admin_footer',
+    siteSettings: 'asr_admin_site_settings',
 };
+
+// Config keys that are NOT translated — one shared value across all languages.
+// Everything else is per-language (RU = unsuffixed key for backward compat).
+const LANG_AGNOSTIC = new Set(['siteSettings']);
 
 // ─── Default data ────────────────────────────────────────────────────────────
 
@@ -434,21 +440,76 @@ const defaults = {
         showApplyBtn: true,
         applyBtnText: 'Оставить заявку',
         applyBtnUrl: '/#application-form'
-    }
+    },
+
+    footer: {
+        tagline: 'Исламское бизнес-финансирование без компромиссов',
+        copyright: `© ${new Date().getFullYear()} ASR Leasing. Все права защищены.`,
+        col1Title: 'Продукты',
+        col1Links: [
+            { label: 'Автолизинг', url: '/leasing/auto' },
+            { label: 'Бизнес-лизинг', url: '/leasing/business' },
+            { label: 'Солнечные панели', url: '/leasing/solar' },
+        ],
+        col2Title: 'Компания',
+        col2Links: [
+            { label: 'О нас', url: '/about' },
+            { label: 'Команда', url: '/team' },
+            { label: 'Контакты', url: '/contact' },
+        ],
+        socialFacebook: '#',
+        socialInstagram: '#',
+        socialLinkedin: '#',
+        socialTelegram: '#',
+    },
+
+    // Language-agnostic global config (not translated).
+    siteSettings: {
+        siteName: 'ASR Leasing',
+        siteTagline: 'Исламское бизнес-финансирование без компромиссов',
+        siteUrl: 'https://asrfinance.com',
+        adminEmail: 'admin@asrfinance.com',
+        maintenanceMode: false,
+        language: 'ru',
+        primaryColor: '#00A651',
+        accentColor: '#007a3d',
+        showCalculator: true,
+        showVacancies: true,
+        robotsTxt: 'User-agent: *\nAllow: /',
+        // Which languages the public site exposes to visitors. RU is always on.
+        enabledLangs: ['ru', 'en'],
+    },
 };
 
 // ─── DB & Backend Helpers ──────────────────────────────────────────────────
 
 let memoryCache = null;
 let backendOnline = false;
-let currentLang = localStorage.getItem('asr_admin_lang') || 'ru';
+
+const SUPPORTED_LANGS = ['ru', 'en', 'tj'];
+
+// i18next may store region codes ("en-US") or "tg" for Tajik — normalise so
+// the store and the public site always agree on the key suffix.
+function normalizeLang(l) {
+    l = String(l || '').toLowerCase();
+    if (l.startsWith('ru')) return 'ru';
+    if (l.startsWith('tj') || l.startsWith('tg')) return 'tj';
+    if (l.startsWith('en')) return 'en';
+    return 'ru';
+}
+
+let currentLang = normalizeLang(
+    localStorage.getItem('asr_admin_lang') || localStorage.getItem('i18nextLng') || 'ru'
+);
 
 export function setAdminLang(lang) {
-    currentLang = lang;
-    localStorage.setItem('asr_admin_lang', lang);
-    if (!backendOnline) {
-        window.dispatchEvent(new Event('adminLangChanged'));
-    }
+    const next = normalizeLang(lang);
+    if (next === currentLang) return;
+    currentLang = next;
+    localStorage.setItem('asr_admin_lang', currentLang);
+    // Tell every subscribed component to reload from the new-language key.
+    window.dispatchEvent(new CustomEvent('adminDataChanged', { detail: { key: '*' } }));
+    window.dispatchEvent(new Event('adminLangChanged'));
 }
 
 export function getAdminLang() {
@@ -457,7 +518,8 @@ export function getAdminLang() {
 
 function getDbKey(baseKey) {
     const rawKey = KEYS[baseKey];
-    if (currentLang === 'ru') return rawKey; // Backward compatibility with current data
+    if (LANG_AGNOSTIC.has(baseKey)) return rawKey; // one shared value
+    if (currentLang === 'ru') return rawKey; // RU = unsuffixed key (backward compat)
     return `${rawKey}_${currentLang}`;
 }
 
@@ -466,6 +528,29 @@ const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api/store
 // Upload endpoint sits next to the store endpoint; reuse the same origin so
 // dev (http://localhost:5000/...) and prod (relative /api/...) both work.
 const UPLOAD_URL = API_URL.replace(/\/store$/, '/upload');
+// API root without the trailing "/store" — submissions/auth live next to it.
+const API_BASE = API_URL.replace(/\/store$/, '');
+
+function getAdminToken() {
+    try { return sessionStorage.getItem('asr_admin_token') || ''; } catch { return ''; }
+}
+
+// Public: persist a website form submission. Returns true on success.
+export async function submitApplication(data) {
+    const res = await fetch(API_BASE + '/submissions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(data),
+    });
+    if (!res.ok) {
+        let msg = 'Не удалось отправить заявку';
+        if (res.status === 429) msg = 'Слишком много заявок с вашего адреса. Попробуйте позже.';
+        const err = new Error(msg);
+        err.status = res.status;
+        throw err;
+    }
+    return true;
+}
 const apiIsAbsolute = /^https?:\/\//i.test(API_URL);
 const FILE_ORIGIN = apiIsAbsolute ? new URL(API_URL).origin : '';
 
@@ -485,6 +570,51 @@ export async function uploadImage(file) {
     return FILE_ORIGIN + url;
 }
 
+// One-time recovery: footer/settings (and any other edits) that the old code
+// only ever wrote to this browser's localStorage never reached the server.
+// Push them up — but ONLY when the server has no value for that key, so we
+// never clobber good DB content or another admin's work.
+async function migrateLocalToServer() {
+    if (!backendOnline || !memoryCache) return;
+    try {
+        const pending = [];
+        const seen = new Set();
+
+        const queue = (dbKey, raw) => {
+            if (!raw || seen.has(dbKey)) return;
+            if (memoryCache[dbKey] !== undefined) return; // server already has it
+            try { pending.push([dbKey, JSON.parse(raw)]); seen.add(dbKey); } catch { /* skip non-JSON */ }
+        };
+
+        // Legacy single-key stores written by the old localStorage-only code.
+        queue('asr_admin_footer', localStorage.getItem('asr_admin_footer'));
+        queue('asr_admin_site_settings', localStorage.getItem('asr_admin_site_settings'));
+
+        // Generic adminStore backups (asr_db_<key>) for anything else lost.
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || !k.startsWith('asr_db_')) continue;
+            queue(k.slice('asr_db_'.length), localStorage.getItem(k));
+        }
+
+        for (const [dbKey, data] of pending) {
+            try {
+                const res = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ key: dbKey, data }),
+                });
+                if (res.ok) {
+                    memoryCache[dbKey] = data;
+                    console.log('↗️ Восстановлено в БД из localStorage:', dbKey);
+                }
+            } catch { /* best-effort */ }
+        }
+    } catch (e) {
+        console.warn('Миграция localStorage пропущена:', e.message);
+    }
+}
+
 const initDb = async () => {
     try {
         const controller = new AbortController();
@@ -497,6 +627,7 @@ const initDb = async () => {
             memoryCache = await res.json();
             backendOnline = true;
             console.log('✅ База данных подключена успешно');
+            await migrateLocalToServer();
         } else {
             memoryCache = {};
             backendOnline = false;
@@ -511,15 +642,31 @@ const initDb = async () => {
 
 function load(key) {
     try {
+        const agnostic = LANG_AGNOSTIC.has(key);
         const dbKey = getDbKey(key);
+        const ruKey = KEYS[key]; // unsuffixed = the RU / source-of-truth key
+        const ruFallback = !agnostic && currentLang !== 'ru';
+
+        // 1. Exact match for the current language (from server cache).
         if (memoryCache && memoryCache[dbKey] !== undefined) {
             return memoryCache[dbKey];
         }
+        // 2. No translation yet → fall back to the SAVED Russian content
+        //    (never to factory defaults) so untranslated blocks stay coherent.
+        if (ruFallback && memoryCache && memoryCache[ruKey] !== undefined) {
+            return memoryCache[ruKey];
+        }
+        // 3. localStorage backup for the current language.
         const localBackup = localStorage.getItem('asr_db_' + dbKey);
         if (localBackup) {
             return JSON.parse(localBackup);
         }
-        // Если для другого языка данных ещё нет, отдаём дефолт русские, чтобы сайт не сломался
+        // 4. localStorage backup of the saved Russian content.
+        if (ruFallback) {
+            const ruBackup = localStorage.getItem('asr_db_' + ruKey);
+            if (ruBackup) return JSON.parse(ruBackup);
+        }
+        // 5. Last resort: factory defaults so the site never breaks.
         return defaults[key];
     } catch {
         return defaults[key];
@@ -540,15 +687,23 @@ function save(key, data) {
     // Dispatch event so all site components reactively update
     window.dispatchEvent(new CustomEvent('adminDataChanged', { detail: { key: dbKey } }));
 
-    if (!backendOnline) return;
-
+    // Always attempt the server — never silently downgrade to localStorage for
+    // the rest of the session. A failed init must not poison later saves.
     fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ key: dbKey, data }),
-    }).catch(() => {
+    }).then(res => {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        backendOnline = true;
+        window.dispatchEvent(new CustomEvent('adminSaveOk', { detail: { key: dbKey } }));
+    }).catch(err => {
         backendOnline = false;
-        console.info('ℹ️ Бэкенд отключился — переключаемся на localStorage');
+        const message = String((err && err.message) || err);
+        console.error('❌ Не удалось сохранить на сервер:', dbKey, message);
+        // Loud failure: the admin UI listens for this and shows an error so the
+        // change is never silently lost in this browser only.
+        window.dispatchEvent(new CustomEvent('adminSaveError', { detail: { key: dbKey, message } }));
     });
 }
 
@@ -768,16 +923,77 @@ const adminStore = {
     getNavbar: () => load('navbar'),
     saveNavbar: (data) => save('navbar', data),
 
+    // ── FOOTER (per-language) ─────────────────────────────────────────────────
+    getFooter: () => ({ ...defaults.footer, ...load('footer') }),
+    saveFooter: (data) => save('footer', data),
+
+    // ── SITE SETTINGS (global, language-agnostic) ─────────────────────────────
+    getSiteSettings: () => ({ ...defaults.siteSettings, ...load('siteSettings') }),
+    saveSiteSettings: (data) => save('siteSettings', data),
+
+    // ── SUBMISSIONS (admin-only, token-gated on the server) ───────────────────
+    submitApplication,
+    getSubmissions: async () => {
+        const res = await fetch(API_BASE + '/submissions', {
+            headers: { 'X-Admin-Token': getAdminToken() },
+            cache: 'no-store',
+        });
+        if (!res.ok) throw new Error(res.status === 401 ? 'Нет доступа' : 'Ошибка загрузки заявок');
+        return res.json();
+    },
+    updateSubmissionStatus: async (id, status) => {
+        const res = await fetch(API_BASE + '/submissions/' + id, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', 'X-Admin-Token': getAdminToken() },
+            body: JSON.stringify({ status }),
+        });
+        if (!res.ok) throw new Error('Не удалось обновить статус');
+        return true;
+    },
+    deleteSubmission: async (id) => {
+        const res = await fetch(API_BASE + '/submissions/' + id, {
+            method: 'DELETE',
+            headers: { 'X-Admin-Token': getAdminToken() },
+        });
+        if (!res.ok) throw new Error('Не удалось удалить заявку');
+        return true;
+    },
+
     // ── AUTH ──────────────────────────────────────────────────────────────────
     isLoggedIn: () => sessionStorage.getItem('asr_admin_auth') === 'true',
-    login: (username, password) => {
-        if (username === 'admin' && password === 'asr2024') {
-            sessionStorage.setItem('asr_admin_auth', 'true');
-            return true;
+    // The typed password IS the admin token: verified server-side and kept in
+    // sessionStorage so it can authorise submission requests. If the backend is
+    // unreachable, fall back to the legacy local credential so content editing
+    // still works offline (submission endpoints will simply 401 until online).
+    login: async (username, password) => {
+        try {
+            const res = await fetch(API_BASE + '/admin/verify', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: password }),
+            });
+            if (res.ok) {
+                const { ok } = await res.json();
+                if (ok) {
+                    sessionStorage.setItem('asr_admin_auth', 'true');
+                    sessionStorage.setItem('asr_admin_token', password);
+                    return true;
+                }
+                return false;
+            }
+        } catch {
+            // Backend down — fall through to legacy local check.
+            if (username === 'admin' && password === 'asr2024') {
+                sessionStorage.setItem('asr_admin_auth', 'true');
+                return true;
+            }
         }
         return false;
     },
-    logout: () => sessionStorage.removeItem('asr_admin_auth'),
+    logout: () => {
+        sessionStorage.removeItem('asr_admin_auth');
+        sessionStorage.removeItem('asr_admin_token');
+    },
 };
 
 export default adminStore;

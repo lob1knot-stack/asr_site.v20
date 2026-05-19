@@ -1,9 +1,53 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Send, User, Mail, Phone, DollarSign, Calendar, FileText } from 'lucide-react';
+import { useLocation } from 'react-router-dom';
+import { Send, User, Phone, DollarSign, Calendar, FileText } from 'lucide-react';
+import { submitApplication } from '../admin/store/adminStore';
 import './ApplicationForm.css';
 
+// Code → human label so the admin inbox shows readable values, not "30000-50000".
+const AMOUNT_LABELS = {
+    '0-10000': 'До $10 000',
+    '10000-30000': '$10 000 – $30 000',
+    '30000-50000': '$30 000 – $50 000',
+    '50000+': 'Свыше $50 000',
+};
+const TERM_LABELS = {
+    '1-3': '1–3 года',
+    '3-5': '3–5 лет',
+    '5-7': '5–7 лет',
+    '7+': 'Более 7 лет',
+};
+const ASSET_LABELS = {
+    agricultural: 'Сельскохозяйственная техника',
+    medical: 'Медицинское оборудование',
+    printing: 'Полиграфическое оборудование',
+    construction: 'Строительная техника',
+    production: 'Производственное оборудование',
+    vehicles: 'Коммерческий транспорт',
+    textile: 'Текстильное оборудование',
+    office: 'Офисное оборудование',
+    other: 'Другое',
+};
+// Which page the lead came from → the "Продукт" shown in the admin inbox.
+const SOURCE_LABELS = {
+    '/': 'Главная',
+    '/leasing/auto': 'Автолизинг',
+    '/leasing/solar': 'Солнечные панели',
+    '/leasing/special': 'Спецтехника',
+    '/leasing/construction': 'Строительная техника',
+    '/leasing/agriculture': 'Сельхозтехника',
+    '/leasing/production': 'Производственное оборудование',
+    '/leasing/business-trade': 'Бизнес и торговля',
+    '/terms': 'Условия',
+    '/contact': 'Контакты',
+    '/calculator': 'Калькулятор',
+};
+
 function ApplicationForm() {
+    const location = useLocation();
+    const pathname = location.pathname.replace(/\/+$/, '') || '/';
+    const productLabel = SOURCE_LABELS[pathname] || pathname;
     const [formData, setFormData] = useState({
         fullName: '',
         phone: '',
@@ -15,6 +59,7 @@ function ApplicationForm() {
 
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [submitStatus, setSubmitStatus] = useState(null);
+    const [errorMsg, setErrorMsg] = useState('');
 
     const handleChange = (e) => {
         const { name, value } = e.target;
@@ -27,9 +72,21 @@ function ApplicationForm() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         setIsSubmitting(true);
+        setSubmitStatus(null);
+        setErrorMsg('');
 
-        setTimeout(() => {
-            setIsSubmitting(false);
+        try {
+            await submitApplication({
+                name: formData.fullName,
+                phone: formData.phone,
+                amount: AMOUNT_LABELS[formData.amount] || formData.amount,
+                term: TERM_LABELS[formData.term] || formData.term,
+                assetType: ASSET_LABELS[formData.assetType] || formData.assetType,
+                message: formData.message,
+                product: productLabel,
+                source: pathname,
+            });
+
             setSubmitStatus('success');
             setFormData({
                 fullName: '',
@@ -39,9 +96,13 @@ function ApplicationForm() {
                 assetType: '',
                 message: ''
             });
-
             setTimeout(() => setSubmitStatus(null), 5000);
-        }, 1500);
+        } catch (err) {
+            setSubmitStatus('error');
+            setErrorMsg(err.message || 'Не удалось отправить заявку. Попробуйте позже.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     return (
@@ -218,6 +279,17 @@ function ApplicationForm() {
                                 exit={{ opacity: 0, y: -10 }}
                             >
                                 ✓ Спасибо! Ваша заявка успешно отправлена. Мы свяжемся с вами в течение 24 часов.
+                            </motion.div>
+                        )}
+
+                        {submitStatus === 'error' && (
+                            <motion.div
+                                className="success-message"
+                                style={{ background: 'rgba(239,68,68,0.12)', color: '#ef4444', border: '1px solid rgba(239,68,68,0.3)' }}
+                                initial={{ opacity: 0, y: 10 }}
+                                animate={{ opacity: 1, y: 0 }}
+                            >
+                                ⚠ {errorMsg}
                             </motion.div>
                         )}
                     </form>

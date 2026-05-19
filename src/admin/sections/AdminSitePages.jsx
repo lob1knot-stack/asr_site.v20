@@ -735,34 +735,7 @@ function PageContacts() {
 
 // ─── Страница: Футер ─────────────────────────────────────────────────────────
 function PageFooter() {
-    const FOOTER_KEY = 'asr_admin_footer';
-    const defaultFooter = {
-        tagline: 'Исламское бизнес-финансирование без компромиссов',
-        copyright: `© ${new Date().getFullYear()} ASR Leasing. Все права защищены.`,
-        col1Title: 'Продукты',
-        col1Links: [
-            { label: 'Автолизинг', url: '/leasing/auto' },
-            { label: 'Бизнес-лизинг', url: '/leasing/business' },
-            { label: 'Солнечные панели', url: '/leasing/solar' },
-        ],
-        col2Title: 'Компания',
-        col2Links: [
-            { label: 'О нас', url: '/about' },
-            { label: 'Команда', url: '/team' },
-            { label: 'Контакты', url: '/contact' },
-        ],
-        socialFacebook: '#',
-        socialInstagram: '#',
-        socialLinkedin: '#',
-        socialTelegram: '#',
-    };
-
-    const [footer, setFooter] = useState(() => {
-        try {
-            const raw = localStorage.getItem(FOOTER_KEY);
-            return raw ? JSON.parse(raw) : defaultFooter;
-        } catch { return defaultFooter; }
-    });
+    const [footer, setFooter] = useState(() => adminStore.getFooter());
     const { show, Toast } = useToast();
 
     const set = (k, v) => setFooter(f => ({ ...f, [k]: v }));
@@ -775,8 +748,7 @@ function PageFooter() {
     const removeLink = (col, idx) => set(col, footer[col].filter((_, i) => i !== idx));
 
     const handleSave = () => {
-        localStorage.setItem(FOOTER_KEY, JSON.stringify(footer));
-        window.dispatchEvent(new CustomEvent('adminDataChanged', { detail: { key: FOOTER_KEY } }));
+        adminStore.saveFooter(footer);
         show('Футер сохранён ✓');
     };
 

@@ -33,6 +33,9 @@ services:
       DB_USER: site_user
       DB_PASSWORD: password123
       DB_NAME: site_kit
+      # Secret the admin panel must supply (typed at login) to read/manage
+      # leads. Change this in production.
+      ADMIN_TOKEN: asr2024
     # Uploaded images live on a named volume so they survive image rebuilds.
     volumes:
       - uploads_data:/app/uploads

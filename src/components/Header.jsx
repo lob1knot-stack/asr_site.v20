@@ -15,9 +15,13 @@ function Header() {
   const [isPartnersMobileSubmenuOpen, setIsPartnersMobileSubmenuOpen] = React.useState(false);
   const [isLeasingMobileSubmenuOpen, setIsLeasingMobileSubmenuOpen] = React.useState(false);
   const [navbarSettings, setNavbarSettings] = React.useState(adminStore.getNavbar() || {});
+  const [enabledLangs, setEnabledLangs] = React.useState(
+    (adminStore.getSiteSettings().enabledLangs) || ['ru', 'en']
+  );
 
   const loadSettings = () => {
     setNavbarSettings(adminStore.getNavbar() || {});
+    setEnabledLangs((adminStore.getSiteSettings().enabledLangs) || ['ru', 'en']);
   };
 
   React.useEffect(() => {
@@ -25,6 +29,29 @@ function Header() {
     const unsub = subscribeToAdminChanges(loadSettings);
     return unsub;
   }, []);
+
+  // Keep the dynamic-content language in sync with the UI language so admin
+  // edits made in EN/TJ actually appear on the site (not just the i18n labels).
+  React.useEffect(() => {
+    adminStore.setLang(i18n.language);
+  }, [i18n.language]);
+
+  // Never leave the visitor on a language the admin has hidden.
+  React.useEffect(() => {
+    const norm = (l) => {
+      l = String(l || '').toLowerCase();
+      if (l.startsWith('ru')) return 'ru';
+      if (l.startsWith('tj') || l.startsWith('tg')) return 'tj';
+      if (l.startsWith('en')) return 'en';
+      return 'ru';
+    };
+    if (!enabledLangs.includes(norm(i18n.language))) {
+      i18n.changeLanguage(enabledLangs[0] || 'ru');
+    }
+  }, [enabledLangs, i18n]);
+
+  const LANG_LABELS = { ru: { short: 'RU', full: 'Русский' }, en: { short: 'EN', full: 'English' }, tj: { short: 'TJ', full: 'Тоҷикӣ' } };
+  const visibleLangs = ['ru', 'en', 'tj'].filter(l => enabledLangs.includes(l));
 
   const toggleMenu = () => {
     setIsMenuOpen(!isMenuOpen);
@@ -45,6 +72,7 @@ function Header() {
 
   const changeLanguage = (lng) => {
     i18n.changeLanguage(lng);
+    adminStore.setLang(lng);
   };
 
   const handleApplyClick = () => {
@@ -109,19 +137,17 @@ function Header() {
 
           <div className="header-actions">
             <div className="lang-switcher">
-              <button
-                className={`lang-btn ${i18n.language === 'en' ? 'active' : ''}`}
-                onClick={() => changeLanguage('en')}
-              >
-                EN
-              </button>
-              <span className="lang-divider">|</span>
-              <button
-                className={`lang-btn ${i18n.language === 'ru' ? 'active' : ''}`}
-                onClick={() => changeLanguage('ru')}
-              >
-                RU
-              </button>
+              {visibleLangs.map((l, idx) => (
+                <React.Fragment key={l}>
+                  {idx > 0 && <span className="lang-divider">|</span>}
+                  <button
+                    className={`lang-btn ${i18n.language?.startsWith(l) ? 'active' : ''}`}
+                    onClick={() => changeLanguage(l)}
+                  >
+                    {LANG_LABELS[l].short}
+                  </button>
+                </React.Fragment>
+              ))}
             </div>
 
             {navbarSettings.showApplyBtn !== false && (
@@ -187,18 +213,15 @@ function Header() {
           <Link to="/contact" className="mobile-nav-link" onClick={toggleMenu}>{t('header.contacts')}</Link>
 
           <div className="mobile-lang-switcher" style={{ marginTop: '20px', display: 'flex', gap: '10px' }}>
-            <button
-              className={`lang-btn ${i18n.language === 'en' ? 'active' : ''}`}
-              onClick={() => changeLanguage('en')}
-            >
-              English
-            </button>
-            <button
-              className={`lang-btn ${i18n.language === 'ru' ? 'active' : ''}`}
-              onClick={() => changeLanguage('ru')}
-            >
-              Русский
-            </button>
+            {visibleLangs.map(l => (
+              <button
+                key={l}
+                className={`lang-btn ${i18n.language?.startsWith(l) ? 'active' : ''}`}
+                onClick={() => changeLanguage(l)}
+              >
+                {LANG_LABELS[l].full}
+              </button>
+            ))}
           </div>
 
           {navbarSettings.showApplyBtn !== false && (

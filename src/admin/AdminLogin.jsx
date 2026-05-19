@@ -9,19 +9,22 @@ function AdminLogin({ onLogin }) {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         setError('');
         setLoading(true);
-        setTimeout(() => {
-            const ok = adminStore.login(username, password);
+        try {
+            const ok = await adminStore.login(username, password);
             if (ok) {
                 onLogin();
             } else {
                 setError('Неверный логин или пароль');
             }
+        } catch {
+            setError('Ошибка входа. Попробуйте позже.');
+        } finally {
             setLoading(false);
-        }, 600);
+        }
     };
 
     return (

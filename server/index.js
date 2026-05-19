@@ -41,8 +41,27 @@ async function initDB() {
                 value LONGTEXT NOT NULL
             )
         `);
+        await connection.query(`
+            CREATE TABLE IF NOT EXISTS submissions (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(255) NOT NULL,
+                phone VARCHAR(64) NOT NULL,
+                email VARCHAR(255) DEFAULT '',
+                product VARCHAR(255) DEFAULT '',
+                amount VARCHAR(128) DEFAULT '',
+                term VARCHAR(128) DEFAULT '',
+                asset_type VARCHAR(255) DEFAULT '',
+                message TEXT,
+                source VARCHAR(255) DEFAULT '',
+                ip VARCHAR(64) DEFAULT '',
+                status VARCHAR(32) NOT NULL DEFAULT 'new',
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX idx_status (status),
+                INDEX idx_created (created_at)
+            )
+        `);
         connection.release();
-        console.log('✅ Таблица store успешно инициализирована');
+        console.log('✅ Таблицы store/submissions успешно инициализированы');
         
         // Сразу пробуем получить курс, чтобы прогреть кэш
         getCurrencyRate().catch(e => console.error('Ошибка прогрева кэша валют:', e.message));
@@ -223,6 +242,146 @@ app.post('/api/upload', express.raw({ type: () => true, limit: '50mb' }), (req, 
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: 'Ошибка загрузки файла' });
+    }
+});
+
+// ─── Заявки с форм сайта ────────────────────────────────────────────────────
+
+const ADMIN_TOKEN = process.env.ADMIN_TOKEN || 'asr2024';
+
+// Доступ к чтению/управлению заявками — только с правильным токеном.
+function requireAdmin(req, res, next) {
+    const token = req.headers['x-admin-token'] || '';
+    if (token !== ADMIN_TOKEN) {
+        return res.status(401).json({ error: 'Не авторизовано' });
+    }
+    next();
+}
+
+// Логин админки: проверяем введённый пароль как токен.
+app.post('/api/admin/verify', (req, res) => {
+    const token = (req.body && req.body.token) || '';
+    res.json({ ok: token === ADMIN_TOKEN });
+});
+
+// Простой rate-limit по IP в памяти (один контейнер бэкенда).
+const rlHits = new Map(); // ip -> number[] (timestamps, ms)
+const RL_HOUR = 60 * 60 * 1000;
+const RL_DAY = 24 * RL_HOUR;
+const RL_MAX_HOUR = 5;
+const RL_MAX_DAY = 20;
+
+function clientIp(req) {
+    const fwd = (req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+    return fwd || req.socket.remoteAddress || 'unknown';
+}
+
+function rateLimited(ip) {
+    const now = Date.now();
+    const hits = (rlHits.get(ip) || []).filter(t => now - t < RL_DAY);
+    const lastHour = hits.filter(t => now - t < RL_HOUR).length;
+    if (hits.length >= RL_MAX_DAY || lastHour >= RL_MAX_HOUR) {
+        rlHits.set(ip, hits);
+        return true;
+    }
+    hits.push(now);
+    rlHits.set(ip, hits);
+    return false;
+}
+
+// Periodically drop stale IP buckets so the map can't grow unbounded.
+setInterval(() => {
+    const now = Date.now();
+    for (const [ip, hits] of rlHits) {
+        const fresh = hits.filter(t => now - t < RL_DAY);
+        if (fresh.length) rlHits.set(ip, fresh); else rlHits.delete(ip);
+    }
+}, RL_HOUR).unref();
+
+// Усечение строки — защита БД от мусорных/огромных значений (не анти-спам).
+const clip = (v, n) => String(v == null ? '' : v).slice(0, n);
+
+// Создать заявку (публичный эндпоинт).
+app.post('/api/submissions', async (req, res) => {
+    try {
+        const ip = clientIp(req);
+        if (rateLimited(ip)) {
+            return res.status(429).json({ error: 'Слишком много заявок. Попробуйте позже.' });
+        }
+
+        const b = req.body || {};
+        const name = clip(b.name, 255).trim();
+        const phone = clip(b.phone, 64).trim();
+        if (!name || !phone) {
+            return res.status(400).json({ error: 'Имя и телефон обязательны' });
+        }
+
+        const row = {
+            name,
+            phone,
+            email: clip(b.email, 255).trim(),
+            product: clip(b.product, 255).trim(),
+            amount: clip(b.amount, 128).trim(),
+            term: clip(b.term, 128).trim(),
+            asset_type: clip(b.assetType, 255).trim(),
+            message: clip(b.message, 4000),
+            source: clip(b.source, 255).trim(),
+            ip,
+        };
+
+        const [result] = await pool.query(
+            `INSERT INTO submissions (name, phone, email, product, amount, term, asset_type, message, source, ip)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [row.name, row.phone, row.email, row.product, row.amount, row.term, row.asset_type, row.message, row.source, row.ip]
+        );
+
+        res.json({ success: true, id: result.insertId });
+    } catch (err) {
+        console.error('Ошибка сохранения заявки:', err.message);
+        res.status(500).json({ error: 'Не удалось сохранить заявку' });
+    }
+});
+
+// Список заявок (только админ).
+app.get('/api/submissions', requireAdmin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+        const [rows] = await pool.query(
+            'SELECT * FROM submissions ORDER BY created_at DESC, id DESC'
+        );
+        res.json(rows);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Ошибка при получении заявок' });
+    }
+});
+
+// Изменить статус заявки (только админ).
+app.patch('/api/submissions/:id', requireAdmin, async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    const status = clip(req.body && req.body.status, 32);
+    if (!id || !['new', 'processed', 'rejected'].includes(status)) {
+        return res.status(400).json({ error: 'Некорректные данные' });
+    }
+    try {
+        await pool.query('UPDATE submissions SET status = ? WHERE id = ?', [status, id]);
+        res.json({ success: true });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Ошибка обновления' });
+    }
+});
+
+// Удалить заявку (только админ).
+app.delete('/api/submissions/:id', requireAdmin, async (req, res) => {
+    const id = parseInt(req.params.id, 10);
+    if (!id) return res.status(400).json({ error: 'Некорректный id' });
+    try {
+        await pool.query('DELETE FROM submissions WHERE id = ?', [id]);
+        res.json({ success: true });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Ошибка удаления' });
     }
 });
 
