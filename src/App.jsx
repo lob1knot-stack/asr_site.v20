@@ -18,6 +18,7 @@ import Reports from './pages/Reports';
 import News from './pages/News';
 import Contact from './pages/Contact';
 import Products from './pages/Products';
+import PleaseSelectPage from './pages/PleaseSelectPage';
 import ScrollToTop from './components/ScrollToTop';
 import AdminPanel from './admin/AdminPanel';
 import VisualEditorOverlay from './components/VisualEditor';
@@ -47,6 +48,7 @@ function SiteLayout() {
           <Route path="/news" element={<News />} />
           <Route path="/product" element={<Products />} />
           <Route path="/contact" element={<Contact />} />
+          <Route path="/please-select-page" element={<PleaseSelectPage />} />
         </Routes>
       </main>
       <Footer />
